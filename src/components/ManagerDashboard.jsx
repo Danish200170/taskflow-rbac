@@ -1,5 +1,7 @@
 import React, { useState, useEffect } from "react";
 import { ROLES } from "../domain/rbac.js";
+import Modal from "./Modal.jsx";
+import { CalendarIcon, EyeIcon, PlusIcon, SearchIcon } from "./Icons.jsx";
 
 export default function ManagerDashboard({
   user,
@@ -8,6 +10,7 @@ export default function ManagerDashboard({
   workItems,
   taskService,
   onRefresh,
+  onNotify,
 }) {
   const productManagers = users.filter((u) => u.role === ROLES.PRODUCT_MANAGER);
   const userMap = Object.fromEntries(users.map((u) => [u.uid, u]));
@@ -16,8 +19,9 @@ export default function ManagerDashboard({
   const [description, setDescription] = useState("");
   const [dueDate, setDueDate] = useState("2026-12-28");
   const [assignedPmUid, setAssignedPmUid] = useState("");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [selectedTask, setSelectedTask] = useState(null);
   const [error, setError] = useState("");
-  const [success, setSuccess] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
@@ -26,10 +30,24 @@ export default function ManagerDashboard({
     }
   }, [assignedPmUid, productManagers]);
 
+  const completedWorkItems = workItems.filter((w) => w.status === "done").length;
+  const completionPct =
+    workItems.length > 0
+      ? Math.round((completedWorkItems / workItems.length) * 100)
+      : 0;
+
+  const filteredTasks = managerTasks.filter((task) => {
+    if (!searchQuery.trim()) return true;
+    const q = searchQuery.toLowerCase();
+    return (
+      task.title.toLowerCase().includes(q) ||
+      (task.description || "").toLowerCase().includes(q)
+    );
+  });
+
   async function handleCreateTask(event) {
     event.preventDefault();
     setError("");
-    setSuccess("");
     setSubmitting(true);
     try {
       await taskService.createManagerTask(user, {
@@ -40,7 +58,7 @@ export default function ManagerDashboard({
       });
       setTitle("");
       setDescription("");
-      setSuccess("Task assigned to Product Manager.");
+      onNotify?.("Initiative assigned to Product Manager.");
       await onRefresh();
     } catch (err) {
       setError(err.message || "Could not create manager task.");
@@ -49,31 +67,50 @@ export default function ManagerDashboard({
     }
   }
 
+  const selectedTaskItems = selectedTask
+    ? workItems.filter((w) => w.parentTaskId === selectedTask.id)
+    : [];
+
   return (
     <section>
       <div className="section-header">
         <div>
           <h1>Manager Dashboard</h1>
           <p className="section-subtitle">
-            Assign strategic tasks to Product Managers and track downstream delivery.
+            Define strategic initiatives, assign them to Product Managers, and monitor live delivery progress.
           </p>
+        </div>
+      </div>
+
+      <div className="stats-row">
+        <div className="stat-card">
+          <span className="stat-label">Initiatives</span>
+          <span className="stat-value">{managerTasks.length}</span>
+          <span className="stat-hint">Assigned to Product Managers</span>
+        </div>
+        <div className="stat-card">
+          <span className="stat-label">Delegated Work Items</span>
+          <span className="stat-value">{workItems.length}</span>
+          <span className="stat-hint">Active across engineering</span>
+        </div>
+        <div className="stat-card">
+          <span className="stat-label">Delivery Rate</span>
+          <span className="stat-value">{completionPct}%</span>
+          <span className="stat-hint">
+            {completedWorkItems} of {workItems.length} completed
+          </span>
         </div>
       </div>
 
       <div className="dashboard-grid">
         <div className="card">
-          <h2 style={{ marginTop: 0, fontSize: "1.1rem" }}>
-            Assign Task to Product Manager
+          <h2 style={{ marginTop: 0, marginBottom: "1rem", fontSize: "1.08rem" }}>
+            New Strategic Initiative
           </h2>
 
           {error && (
             <div className="alert alert-error" role="alert">
               {error}
-            </div>
-          )}
-          {success && (
-            <div className="alert alert-success" role="status">
-              {success}
             </div>
           )}
 
@@ -96,7 +133,7 @@ export default function ManagerDashboard({
                 rows={3}
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
-                placeholder="Goals, constraints, and acceptance criteria..."
+                placeholder="Strategic goals, milestones, and acceptance criteria..."
               />
             </div>
 
@@ -134,23 +171,38 @@ export default function ManagerDashboard({
               className="btn btn-primary"
               disabled={submitting}
             >
-              {submitting ? "Assigning..." : "Assign to Product Manager"}
+              <PlusIcon size={15} />
+              <span>
+                {submitting ? "Assigning..." : "Assign to Product Manager"}
+              </span>
             </button>
           </form>
         </div>
 
         <div>
-          <h2 style={{ marginTop: 0, fontSize: "1.1rem" }}>
-            Assigned Initiatives ({managerTasks.length})
-          </h2>
+          <div className="toolbar">
+            <h2 style={{ margin: 0, fontSize: "1.08rem" }}>
+              Assigned Initiatives ({filteredTasks.length})
+            </h2>
+            <div className="search-box" style={{ maxWidth: 260 }}>
+              <SearchIcon size={15} />
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search initiatives..."
+                aria-label="Search initiatives"
+              />
+            </div>
+          </div>
 
-          {managerTasks.length === 0 ? (
+          {filteredTasks.length === 0 ? (
             <div className="empty-state">
-              No manager tasks yet. Assign your first initiative to a Product Manager.
+              No manager tasks match your view. Assign an initiative to a Product Manager to begin.
             </div>
           ) : (
             <div className="task-list">
-              {managerTasks.map((task) => {
+              {filteredTasks.map((task) => {
                 const pm = userMap[task.assignedPmUid];
                 const childItems = workItems.filter(
                   (w) => w.parentTaskId === task.id
@@ -158,6 +210,10 @@ export default function ManagerDashboard({
                 const doneCount = childItems.filter(
                   (w) => w.status === "done"
                 ).length;
+                const taskPct =
+                  childItems.length > 0
+                    ? Math.round((doneCount / childItems.length) * 100)
+                    : 0;
 
                 return (
                   <article key={task.id} className="task-card">
@@ -167,17 +223,42 @@ export default function ManagerDashboard({
                         {task.status.replace("_", " ")}
                       </span>
                     </div>
+
                     {task.description && (
-                      <p style={{ margin: 0, color: "#334155", fontSize: "0.92rem" }}>
-                        {task.description}
-                      </p>
+                      <p className="task-desc">{task.description}</p>
                     )}
+
+                    <div className="progress-track" aria-label={`Progress ${taskPct}%`}>
+                      <div
+                        className="progress-fill"
+                        style={{ width: `${taskPct}%` }}
+                      />
+                    </div>
+
                     <div className="task-meta">
-                      <span>PM: {pm ? pm.name : task.assignedPmUid}</span>
-                      <span>Due: {task.dueDate}</span>
-                      <span>
-                        Work Items: {doneCount}/{childItems.length} completed
+                      <span className="meta-item">
+                        PM: <strong>{pm ? pm.name : task.assignedPmUid}</strong>
                       </span>
+                      <span className="meta-item badge-mono">
+                        <CalendarIcon size={13} /> {task.dueDate}
+                      </span>
+                      <span className="meta-item">
+                        {doneCount}/{childItems.length} work items done ({taskPct}%)
+                      </span>
+                    </div>
+
+                    <div className="task-actions">
+                      <span className="badge badge-mode badge-mono">
+                        {task.id}
+                      </span>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        onClick={() => setSelectedTask(task)}
+                      >
+                        <EyeIcon size={14} />
+                        <span>View Breakdown</span>
+                      </button>
                     </div>
                   </article>
                 );
@@ -186,6 +267,51 @@ export default function ManagerDashboard({
           )}
         </div>
       </div>
+
+      <Modal
+        isOpen={Boolean(selectedTask)}
+        title={selectedTask?.title || ""}
+        subtitle={
+          selectedTask
+            ? `Due ${selectedTask.dueDate} · ${selectedTaskItems.length} delegated work item(s)`
+            : ""
+        }
+        onClose={() => setSelectedTask(null)}
+      >
+        {selectedTask?.description && (
+          <p className="task-desc">{selectedTask.description}</p>
+        )}
+        {selectedTaskItems.length === 0 ? (
+          <div className="empty-state">
+            The Product Manager has not broken this initiative into employee work items yet.
+          </div>
+        ) : (
+          <div className="task-list">
+            {selectedTaskItems.map((item) => {
+              const emp = userMap[item.assignedToUid];
+              return (
+                <div key={item.id} className="task-card">
+                  <div className="task-card-header">
+                    <h3>{item.title}</h3>
+                    <div style={{ display: "flex", gap: "0.35rem" }}>
+                      <span className={`badge badge-${item.priority}`}>
+                        {item.priority}
+                      </span>
+                      <span className={`badge badge-${item.status}`}>
+                        {item.status.replace("_", " ")}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="task-meta">
+                    <span>Assignee: {emp ? emp.name : item.assignedToUid}</span>
+                    <span className="badge-mono">Due {item.dueDate}</span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </Modal>
     </section>
   );
 }
