@@ -1,0 +1,385 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// This security rules file assumes the following data structures
+// for the TaskFlow RBAC application (Standard Cloud Firestore):
+//
+// Collection: users
+// Document ID: {userId} (matches Firebase Auth UID)
+// Fields:
+//   - uid: string (required, immutable, 1..128 chars, must equal userId)
+//   - name: string (required, 1..120 chars) - display name
+//   - email: string (required, immutable, valid email, 1..254 chars)
+//   - role: string (required, immutable, enum: 'manager' | 'product_manager' | 'employee')
+//   - createdAt: string (required, immutable, ISO-8601 datetime, 20..40 chars)
+//
+// Collection: manager_tasks
+// Document ID: {taskId}
+// Fields:
+//   - id: string (optional, immutable, 1..128 chars, must equal taskId if present)
+//   - title: string (required, 1..200 chars) - strategic task title
+//   - description: string (required, 0..2000 chars) - task details
+//   - dueDate: string (required, YYYY-MM-DD format, 10 chars)
+//   - createdByUid: string (required, immutable, 1..128 chars, manager UID)
+//   - assignedPmUid: string (required, 1..128 chars, must resolve to 'product_manager')
+//   - status: string (required, enum: 'assigned' | 'in_progress' | 'completed')
+//   - createdAt: string (required, immutable, ISO-8601 datetime, 20..40 chars)
+//
+// Collection: work_items
+// Document ID: {itemId}
+// Fields:
+//   - id: string (optional, immutable, 1..128 chars, must equal itemId if present)
+//   - parentTaskId: string (required, immutable, 1..128 chars, references manager_tasks/{taskId})
+//   - title: string (required, 1..200 chars) - actionable work item title
+//   - notes: string (required, 0..2000 chars) - implementation notes
+//   - priority: string (required, enum: 'low' | 'medium' | 'high')
+//   - dueDate: string (required, YYYY-MM-DD format, 10 chars)
+//   - assignedByPmUid: string (required, immutable, 1..128 chars, product_manager UID)
+//   - assignedToUid: string (required, immutable, 1..128 chars, must resolve to 'employee')
+//   - status: string (required, enum: 'todo' | 'in_progress' | 'done')
+//   - createdAt: string (required, immutable, ISO-8601 datetime, 20..40 chars)
+//   - updatedAt: string (required, ISO-8601 datetime, 20..40 chars)
+//
+// Security Notes (Prototype Hardening Reminders):
+//   - `users/{userId}` allows authenticated read so Managers and PMs can list
+//     assignees; before production launch, consider splitting public directory
+//     fields (uid, name, role) from private PII (email) into separate collections.
+//   - `users/{userId}` create allows initial role assignment for onboarding;
+//     before production launch, provision privileged roles via Admin SDK /
+//     Firebase Auth Custom Claims rather than client-side document creation.
+//   - Date fields use formatted strings per the app schema (regex validates format,
+//     not calendar logic); consider Firestore Timestamp fields for strict temporal
+//     enforcement against `request.time`.
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    // Check if the request is from an authenticated user
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Check if the authenticated user owns the target userId path
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // Verify UID matches authenticated user on create
+    function uidUnchanged() {
+      return !('uid' in request.resource.data) ||
+             request.resource.data.uid == request.auth.uid;
+    }
+
+    // Ensure UID field is not modified on update
+    function uidNotModified() {
+      return !('uid' in request.resource.data) ||
+             request.resource.data.uid == resource.data.uid;
+    }
+
+    // Validate document / user ID format (prevents path traversal in get/exists)
+    function isValidDocId(id) {
+      return id is string &&
+             id.size() > 0 &&
+             id.size() <= 128 &&
+             !id.matches('.*/.*') &&
+             id != '.' &&
+             id != '..';
+    }
+
+    // Validate required fields exist on the incoming document
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    // Validate the incoming document contains only allowed fields
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    // Ensure immutable fields are neither added, removed, nor modified on update
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    // Validate string length bounds (DoS / 1MB payload protection)
+    function validStringLength(value, minLen, maxLen) {
+      return value is string &&
+             value.size() >= minLen &&
+             value.size() <= maxLen;
+    }
+
+    // Validate email format and RFC length bound
+    function isValidEmail(email) {
+      return email is string &&
+             email.size() > 0 &&
+             email.size() <= 254 &&
+             email.matches('^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$');
+    }
+
+    // Validate YYYY-MM-DD due date string format
+    function isValidDueDate(dateStr) {
+      return dateStr is string &&
+             dateStr.size() == 10 &&
+             dateStr.matches('^\\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\\d|3[01])$');
+    }
+
+    // Validate ISO-8601 datetime string format
+    function isValidIsoDateTime(dateStr) {
+      return dateStr is string &&
+             dateStr.size() >= 20 &&
+             dateStr.size() <= 40 &&
+             dateStr.matches('^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?(Z|[+-]\\d{2}:\\d{2})$');
+    }
+
+    // ===============================================================
+    // RBAC & Relationship Lookup Helpers
+    // ===============================================================
+
+    // Safely read a user's role from users/{uid} after verifying existence
+    function userRole(uid) {
+      return isValidDocId(uid) &&
+             exists(/databases/$(database)/documents/users/$(uid))
+        ? get(/databases/$(database)/documents/users/$(uid)).data.get('role', null)
+        : null;
+    }
+
+    function hasRole(uid, role) {
+      return userRole(uid) == role;
+    }
+
+    function isManager() {
+      return isAuthenticated() && hasRole(request.auth.uid, 'manager');
+    }
+
+    function isProductManager() {
+      return isAuthenticated() && hasRole(request.auth.uid, 'product_manager');
+    }
+
+    function isEmployee() {
+      return isAuthenticated() && hasRole(request.auth.uid, 'employee');
+    }
+
+    // Safely inspect parent manager_tasks/{taskId} existence and ownership
+    function parentTaskExists(taskId) {
+      return isValidDocId(taskId) &&
+             exists(/databases/$(database)/documents/manager_tasks/$(taskId));
+    }
+
+    function isOwnerOfParentTask(taskId) {
+      return parentTaskExists(taskId) &&
+             get(/databases/$(database)/documents/manager_tasks/$(taskId)).data.get('createdByUid', null) == request.auth.uid;
+    }
+
+    function isAssignedPmOfParentTask(taskId) {
+      return parentTaskExists(taskId) &&
+             get(/databases/$(database)/documents/manager_tasks/$(taskId)).data.get('assignedPmUid', null) == request.auth.uid;
+    }
+
+    // ===============================================================
+    // Domain Validators (Called in BOTH create and update rules)
+    // ===============================================================
+
+    function isValidUser(data, userId) {
+      return hasRequiredFields(['uid', 'name', 'email', 'role', 'createdAt']) &&
+             hasOnlyAllowedFields(['uid', 'name', 'email', 'role', 'createdAt']) &&
+             isValidDocId(data.uid) &&
+             data.uid == userId &&
+             validStringLength(data.name, 1, 120) &&
+             isValidEmail(data.email) &&
+             data.role is string &&
+             data.role in ['manager', 'product_manager', 'employee'] &&
+             isValidIsoDateTime(data.createdAt);
+    }
+
+    function isValidManagerTask(data, taskId) {
+      return hasRequiredFields(['title', 'description', 'dueDate', 'createdByUid', 'assignedPmUid', 'status', 'createdAt']) &&
+             hasOnlyAllowedFields(['id', 'title', 'description', 'dueDate', 'createdByUid', 'assignedPmUid', 'status', 'createdAt']) &&
+             (!('id' in data) || (isValidDocId(data.id) && data.id == taskId)) &&
+             validStringLength(data.title, 1, 200) &&
+             validStringLength(data.description, 0, 2000) &&
+             isValidDueDate(data.dueDate) &&
+             isValidDocId(data.createdByUid) &&
+             isValidDocId(data.assignedPmUid) &&
+             data.status is string &&
+             data.status in ['assigned', 'in_progress', 'completed'] &&
+             isValidIsoDateTime(data.createdAt);
+    }
+
+    function isValidWorkItem(data, itemId) {
+      return hasRequiredFields([
+               'parentTaskId',
+               'title',
+               'notes',
+               'priority',
+               'dueDate',
+               'assignedByPmUid',
+               'assignedToUid',
+               'status',
+               'createdAt',
+               'updatedAt'
+             ]) &&
+             hasOnlyAllowedFields([
+               'id',
+               'parentTaskId',
+               'title',
+               'notes',
+               'priority',
+               'dueDate',
+               'assignedByPmUid',
+               'assignedToUid',
+               'status',
+               'createdAt',
+               'updatedAt'
+             ]) &&
+             (!('id' in data) || (isValidDocId(data.id) && data.id == itemId)) &&
+             isValidDocId(data.parentTaskId) &&
+             validStringLength(data.title, 1, 200) &&
+             validStringLength(data.notes, 0, 2000) &&
+             data.priority is string &&
+             data.priority in ['low', 'medium', 'high'] &&
+             isValidDueDate(data.dueDate) &&
+             isValidDocId(data.assignedByPmUid) &&
+             isValidDocId(data.assignedToUid) &&
+             data.status is string &&
+             data.status in ['todo', 'in_progress', 'done'] &&
+             isValidIsoDateTime(data.createdAt) &&
+             isValidIsoDateTime(data.updatedAt);
+    }
+
+    // Enforce forward-only status progression for employees
+    function isValidWorkItemStatusTransition(currentStatus, nextStatus) {
+      return (currentStatus == 'todo' && nextStatus == 'in_progress') ||
+             (currentStatus == 'in_progress' && nextStatus == 'done');
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // 1. User Profiles & Role Directory
+    match /users/{userId} {
+      allow read: if isAuthenticated();
+
+      allow create: if isOwner(userId) &&
+                       uidUnchanged() &&
+                       isValidUser(request.resource.data, userId);
+
+      // Users may only update their own profile name; role, uid, email, and createdAt are immutable.
+      allow update: if isOwner(userId) &&
+                       uidNotModified() &&
+                       isValidUser(request.resource.data, userId) &&
+                       areImmutableFieldsUnchanged(['uid', 'email', 'role', 'createdAt']) &&
+                       request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name']);
+
+      allow delete: if false;
+    }
+
+    // 2. Strategic Manager Tasks (Manager -> Product Manager)
+    match /manager_tasks/{taskId} {
+      // Readable only by the creating manager or the assigned product manager; employees denied.
+      allow read: if isAuthenticated() && (
+        (isManager() && resource.data.createdByUid == request.auth.uid) ||
+        (isProductManager() && resource.data.assignedPmUid == request.auth.uid)
+      );
+
+      // Only managers may create tasks, assigned strictly to a product_manager in 'assigned' state.
+      allow create: if isManager() &&
+                       isValidManagerTask(request.resource.data, taskId) &&
+                       request.resource.data.createdByUid == request.auth.uid &&
+                       request.resource.data.status == 'assigned' &&
+                       hasRole(request.resource.data.assignedPmUid, 'product_manager');
+
+      // Manager owner may update task details while keeping creator/timestamps immutable and assignee a PM.
+      // Assigned PM may update ONLY the status field.
+      allow update: if isAuthenticated() &&
+                       isValidManagerTask(request.resource.data, taskId) && (
+        (
+          isManager() &&
+          resource.data.createdByUid == request.auth.uid &&
+          areImmutableFieldsUnchanged(['id', 'createdByUid', 'createdAt']) &&
+          hasRole(request.resource.data.assignedPmUid, 'product_manager')
+        ) ||
+        (
+          isProductManager() &&
+          resource.data.assignedPmUid == request.auth.uid &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']) &&
+          request.resource.data.status in ['assigned', 'in_progress', 'completed']
+        )
+      );
+
+      // Only the owning manager may delete a manager task.
+      allow delete: if isManager() &&
+                       resource.data.createdByUid == request.auth.uid;
+    }
+
+    // 3. Actionable Work Items (Product Manager -> Employee)
+    match /work_items/{itemId} {
+      // Readable by the assigned employee, the assigning PM, or the manager owning the parent task.
+      allow read: if isAuthenticated() && (
+        (isEmployee() && resource.data.assignedToUid == request.auth.uid) ||
+        (isProductManager() && resource.data.assignedByPmUid == request.auth.uid) ||
+        (isManager() && isOwnerOfParentTask(resource.data.parentTaskId))
+      );
+
+      // Only a product_manager assigned to the parent manager task may create work items
+      // targeted at a valid employee in initial 'todo' status.
+      allow create: if isProductManager() &&
+                       isValidWorkItem(request.resource.data, itemId) &&
+                       request.resource.data.assignedByPmUid == request.auth.uid &&
+                       isAssignedPmOfParentTask(request.resource.data.parentTaskId) &&
+                       hasRole(request.resource.data.assignedToUid, 'employee') &&
+                       request.resource.data.status == 'todo';
+
+      // Assigned employee may only advance status (todo -> in_progress -> done) and update updatedAt.
+      // Assigning PM may only edit title, notes, priority, dueDate, and updatedAt.
+      allow update: if isAuthenticated() &&
+                       isValidWorkItem(request.resource.data, itemId) && (
+        (
+          isEmployee() &&
+          resource.data.assignedToUid == request.auth.uid &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt']) &&
+          isValidWorkItemStatusTransition(resource.data.status, request.resource.data.status)
+        ) ||
+        (
+          isProductManager() &&
+          resource.data.assignedByPmUid == request.auth.uid &&
+          areImmutableFieldsUnchanged([
+            'id',
+            'parentTaskId',
+            'assignedByPmUid',
+            'assignedToUid',
+            'status',
+            'createdAt'
+          ]) &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'title',
+            'notes',
+            'priority',
+            'dueDate',
+            'updatedAt'
+          ])
+        )
+      );
+
+      // Only the assigning product_manager may delete a work item.
+      allow delete: if isProductManager() &&
+                       resource.data.assignedByPmUid == request.auth.uid;
+    }
+
+    // ===============================================================
+    // Default Deny-All Fallback
+    // ===============================================================
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
