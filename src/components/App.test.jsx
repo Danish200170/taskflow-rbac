@@ -207,4 +207,61 @@ describe("TaskFlow RBAC React UI (TDD)", () => {
       await screen.findByText("Create CSV Export Endpoint")
     ).toBeInTheDocument();
   }, 15000);
+
+  it("toggles between dark and light themes", async () => {
+    const { user } = renderApp();
+    const rootShell = document.querySelector("[data-theme]");
+    expect(rootShell).toHaveAttribute("data-theme", "dark");
+
+    await user.click(
+      screen.getByRole("button", { name: /switch to light mode/i })
+    );
+    expect(rootShell).toHaveAttribute("data-theme", "light");
+
+    await user.click(
+      screen.getByRole("button", { name: /switch to dark mode/i })
+    );
+    expect(rootShell).toHaveAttribute("data-theme", "dark");
+  });
+
+  it("filters employee tasks by search query and opens task detail modal", async () => {
+    const { user } = renderApp();
+    await signInAs(user, "employee@taskflow.dev", "employee123");
+    await screen.findByRole("heading", { name: /employee task portal/i });
+
+    const searchInput = screen.getByPlaceholderText(/search upcoming tasks/i);
+    await user.type(searchInput, "Firestore");
+
+    expect(
+      screen.getByText("Verify Firestore Security Rules")
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText("Build Employee Upcoming Tasks View")
+    ).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /details/i }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText("Verify Firestore Security Rules")).toBeInTheDocument();
+
+    await user.click(within(dialog).getByRole("button", { name: /close/i }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("lets a Manager inspect an initiative breakdown modal and open the Team Directory modal", async () => {
+    const { user } = renderApp();
+    await signInAs(user, "manager@taskflow.dev", "manager123");
+    await screen.findByRole("heading", { name: /manager dashboard/i });
+
+    await user.click(await screen.findByRole("button", { name: /view breakdown/i }));
+    const breakdownDialog = await screen.findByRole("dialog");
+    expect(
+      within(breakdownDialog).getByText(/Build Employee Upcoming Tasks View/i)
+    ).toBeInTheDocument();
+    await user.click(within(breakdownDialog).getByRole("button", { name: /close/i }));
+
+    await user.click(screen.getByRole("button", { name: /team directory/i }));
+    const teamDialog = await screen.findByRole("dialog");
+    expect(within(teamDialog).getByText(/Priya Nair/i)).toBeInTheDocument();
+    expect(within(teamDialog).getByText(/Rohan Sharma/i)).toBeInTheDocument();
+  });
 });
