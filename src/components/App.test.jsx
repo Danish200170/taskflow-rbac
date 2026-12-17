@@ -208,20 +208,43 @@ describe("TaskFlow RBAC React UI (TDD)", () => {
     ).toBeInTheDocument();
   }, 15000);
 
-  it("toggles between dark and light themes", async () => {
+  it("defaults to crisp green-white light theme, renders MetroPolis IT Task Management branding, and toggles theme", async () => {
     const { user } = renderApp();
     const rootShell = document.querySelector("[data-theme]");
+    expect(rootShell).toHaveAttribute("data-theme", "light");
+    expect(
+      screen.getAllByText(/MetroPolis IT Task Management/i).length
+    ).toBeGreaterThan(0);
+
+    await user.click(
+      screen.getByRole("button", { name: /switch to dark mode/i })
+    );
     expect(rootShell).toHaveAttribute("data-theme", "dark");
 
     await user.click(
       screen.getByRole("button", { name: /switch to light mode/i })
     );
     expect(rootShell).toHaveAttribute("data-theme", "light");
+  });
+
+  it("lets a Product Manager split one task across two employees from the workspace UI", async () => {
+    const { user } = renderApp();
+    await signInAs(user, "pm@taskflow.dev", "product123");
+    await screen.findByRole("heading", { name: /product manager workspace/i });
+
+    await user.type(
+      screen.getByLabelText(/work item title/i),
+      "Joint Security Review"
+    );
+    const secondEmployeeCheckbox = await screen.findByLabelText(/ananya iyer/i);
+    await user.click(secondEmployeeCheckbox);
 
     await user.click(
-      screen.getByRole("button", { name: /switch to dark mode/i })
+      screen.getByRole("button", { name: /split & assign to 2 employees/i })
     );
-    expect(rootShell).toHaveAttribute("data-theme", "dark");
+
+    const assignedCards = await screen.findAllByText("Joint Security Review");
+    expect(assignedCards).toHaveLength(2);
   });
 
   it("filters employee tasks by search query and opens task detail modal", async () => {

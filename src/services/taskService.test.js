@@ -239,4 +239,63 @@ describe("Auth and Task Services (TDD integration with repository)", () => {
     const managerTasks = await taskService.listManagerTasks(employee);
     expect(managerTasks).toEqual([]);
   });
+
+  it("allows a product manager to split a task across two or more employees at once", async () => {
+    const pm = await authService.signIn("pm@taskflow.dev", "product123");
+    const pmTasks = await taskService.listManagerTasks(pm);
+    const users = await taskService.listUsers();
+    const employees = users.filter((u) => u.role === ROLES.EMPLOYEE);
+    expect(employees.length).toBeGreaterThanOrEqual(2);
+
+    const createdItems = await taskService.createWorkItemsForEmployees(pm, {
+      parentTaskId: pmTasks[0].id,
+      title: "QA Regression Pass",
+      notes: "Verify role flows independently.",
+      priority: "high",
+      dueDate: "2026-12-26",
+      assignedToUids: [employees[0].uid, employees[1].uid],
+    });
+
+    expect(createdItems).toHaveLength(2);
+    expect(createdItems.map((i) => i.assignedToUid)).toEqual([
+      employees[0].uid,
+      employees[1].uid,
+    ]);
+    expect(createdItems.every((i) => i.status === "todo")).toBe(true);
+
+    const emp1Items = await taskService.listWorkItems(employees[0]);
+    const emp2Items = await taskService.listWorkItems(employees[1]);
+    expect(emp1Items.some((i) => i.title === "QA Regression Pass")).toBe(true);
+    expect(emp2Items.some((i) => i.title === "QA Regression Pass")).toBe(true);
+  });
+
+  it("rejects splitting a task if employee list is empty or includes a non-employee", async () => {
+    const pm = await authService.signIn("pm@taskflow.dev", "product123");
+    const pmTasks = await taskService.listManagerTasks(pm);
+    const users = await taskService.listUsers();
+    const manager = users.find((u) => u.role === ROLES.MANAGER);
+    const employee = users.find((u) => u.role === ROLES.EMPLOYEE);
+
+    await expect(
+      taskService.createWorkItemsForEmployees(pm, {
+        parentTaskId: pmTasks[0].id,
+        title: "Unassigned Split",
+        notes: "",
+        priority: "medium",
+        dueDate: "2026-12-26",
+        assignedToUids: [],
+      })
+    ).rejects.toThrow(/at least one employee/i);
+
+    await expect(
+      taskService.createWorkItemsForEmployees(pm, {
+        parentTaskId: pmTasks[0].id,
+        title: "Invalid Mixed Roles",
+        notes: "",
+        priority: "medium",
+        dueDate: "2026-12-26",
+        assignedToUids: [employee.uid, manager.uid],
+      })
+    ).rejects.toThrow(/assigned to an Employee/i);
+  });
 });
