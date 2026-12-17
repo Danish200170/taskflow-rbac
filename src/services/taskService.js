@@ -2,6 +2,7 @@ import {
   ROLES,
   validateManagerTaskInput,
   validateWorkItemInput,
+  validateSplitWorkItemInput,
   assertCanAssignManagerTask,
   assertCanAssignWorkItem,
   assertCanUpdateWorkItemStatus,
@@ -83,6 +84,38 @@ export function createTaskService(taskRepo) {
         updatedAt: now,
       };
       return taskRepo.createWorkItem(record);
+    },
+
+    async createWorkItemsForEmployees(actor, input) {
+      const uniqueUids = validateSplitWorkItemInput(input);
+      const parentTask = await taskRepo.getManagerTaskById(input.parentTaskId);
+      const targets = await Promise.all(
+        uniqueUids.map((uid) => taskRepo.getUserById(uid))
+      );
+
+      // Validate all assignees before persisting any document (all-or-nothing guard).
+      targets.forEach((targetUser) => {
+        assertCanAssignWorkItem(actor, parentTask, targetUser);
+      });
+
+      const created = [];
+      for (const targetUser of targets) {
+        const now = new Date().toISOString();
+        const record = {
+          parentTaskId: parentTask.id,
+          title: input.title.trim(),
+          notes: (input.notes || "").trim(),
+          priority: input.priority,
+          dueDate: input.dueDate,
+          assignedByPmUid: actor.uid,
+          assignedToUid: targetUser.uid,
+          status: "todo",
+          createdAt: now,
+          updatedAt: now,
+        };
+        created.push(await taskRepo.createWorkItem(record));
+      }
+      return created;
     },
 
     async updateWorkItemStatus(actor, itemId, nextStatus) {

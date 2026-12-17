@@ -20,7 +20,7 @@ export default function ProductManagerDashboard({
   const [notes, setNotes] = useState("");
   const [priority, setPriority] = useState("medium");
   const [dueDate, setDueDate] = useState("2026-12-25");
-  const [assignedToUid, setAssignedToUid] = useState("");
+  const [selectedEmployeeUids, setSelectedEmployeeUids] = useState([]);
   const [searchQuery, setSearchQuery] = useState("");
   const [priorityFilter, setPriorityFilter] = useState("all");
   const [error, setError] = useState("");
@@ -33,10 +33,24 @@ export default function ProductManagerDashboard({
   }, [parentTaskId, managerTasks]);
 
   useEffect(() => {
-    if (!assignedToUid && employees.length > 0) {
-      setAssignedToUid(employees[0].uid);
+    if (selectedEmployeeUids.length === 0 && employees.length > 0) {
+      setSelectedEmployeeUids([employees[0].uid]);
     }
-  }, [assignedToUid, employees]);
+  }, [selectedEmployeeUids.length, employees]);
+
+  function toggleEmployee(uid) {
+    setSelectedEmployeeUids((prev) =>
+      prev.includes(uid) ? prev.filter((id) => id !== uid) : [...prev, uid]
+    );
+  }
+
+  function selectAllEmployees() {
+    setSelectedEmployeeUids(employees.map((e) => e.uid));
+  }
+
+  function clearSelectedEmployees() {
+    setSelectedEmployeeUids([]);
+  }
 
   const highPriorityCount = workItems.filter((w) => w.priority === "high").length;
   const doneCount = workItems.filter((w) => w.status === "done").length;
@@ -58,24 +72,35 @@ export default function ProductManagerDashboard({
     setError("");
     setSubmitting(true);
     try {
-      await taskService.createWorkItem(user, {
+      const created = await taskService.createWorkItemsForEmployees(user, {
         parentTaskId,
         title,
         notes,
         priority,
         dueDate,
-        assignedToUid,
+        assignedToUids: selectedEmployeeUids,
       });
       setTitle("");
       setNotes("");
-      onNotify?.("Work item delegated to Employee.");
+      onNotify?.(
+        created.length > 1
+          ? `Task split and assigned across ${created.length} employees.`
+          : "Work item assigned to Employee."
+      );
       await onRefresh();
     } catch (err) {
-      setError(err.message || "Could not delegate work item.");
+      setError(err.message || "Could not assign work item.");
     } finally {
       setSubmitting(false);
     }
   }
+
+  const selectedCount = selectedEmployeeUids.length;
+  const submitLabel = submitting
+    ? "Assigning..."
+    : selectedCount > 1
+    ? `Split & Assign to ${selectedCount} Employees`
+    : "Assign to Employee";
 
   return (
     <section>
@@ -83,7 +108,7 @@ export default function ProductManagerDashboard({
         <div>
           <h1>Product Manager Workspace</h1>
           <p className="section-subtitle">
-            Translate assigned manager initiatives into actionable, prioritized employee work items.
+            Review assigned Manager initiatives and assign or split deliverables across your engineering team.
           </p>
         </div>
       </div>
@@ -92,25 +117,28 @@ export default function ProductManagerDashboard({
         <div className="stat-card">
           <span className="stat-label">Assigned Initiatives</span>
           <span className="stat-value">{managerTasks.length}</span>
-          <span className="stat-hint">From Managers</span>
+          <span className="stat-hint">Owned under Manager directives</span>
         </div>
         <div className="stat-card">
           <span className="stat-label">Delegated Items</span>
           <span className="stat-value">{workItems.length}</span>
-          <span className="stat-hint">{doneCount} completed</span>
+          <span className="stat-hint">{doneCount} completed across team</span>
         </div>
         <div className="stat-card">
           <span className="stat-label">High Priority</span>
           <span className="stat-value">{highPriorityCount}</span>
-          <span className="stat-hint">Needs close tracking</span>
+          <span className="stat-hint">Active priority deliverables</span>
         </div>
       </div>
 
       <div className="dashboard-grid">
         <div className="card">
-          <h2 style={{ marginTop: 0, marginBottom: "1rem", fontSize: "1.08rem" }}>
-            Delegate Work Item
-          </h2>
+          <div className="card-header-bar">
+            <h2>Delegate & Split Work Item</h2>
+            {selectedCount > 1 && (
+              <span className="badge badge-role">Split ×{selectedCount}</span>
+            )}
+          </div>
 
           {error && (
             <div className="alert alert-error" role="alert">
@@ -156,7 +184,7 @@ export default function ProductManagerDashboard({
                 rows={2}
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
-                placeholder="Technical scope, edge cases, or links..."
+                placeholder="Technical scope, handoff details, or acceptance criteria..."
               />
             </div>
 
@@ -186,22 +214,67 @@ export default function ProductManagerDashboard({
             </div>
 
             <div className="field">
-              <label htmlFor="pm-item-employee">Assign Employee</label>
-              <select
-                id="pm-item-employee"
-                value={assignedToUid}
-                onChange={(e) => setAssignedToUid(e.target.value)}
-              >
-                {employees.length === 0 ? (
-                  <option value="">No Employees registered</option>
-                ) : (
-                  employees.map((emp) => (
-                    <option key={emp.uid} value={emp.uid}>
-                      {emp.name} ({emp.email})
-                    </option>
-                  ))
+              <div className="field-header-inline">
+                <label>Assign Employees (select 1 or more to split)</label>
+                {employees.length > 1 && (
+                  <div style={{ display: "flex", gap: "0.6rem" }}>
+                    <button
+                      type="button"
+                      className="link-btn"
+                      onClick={selectAllEmployees}
+                    >
+                      Select all
+                    </button>
+                    <button
+                      type="button"
+                      className="link-btn"
+                      onClick={clearSelectedEmployees}
+                    >
+                      Clear
+                    </button>
+                  </div>
                 )}
-              </select>
+              </div>
+
+              {employees.length === 0 ? (
+                <div className="empty-state" style={{ padding: "0.85rem" }}>
+                  No Employees registered yet.
+                </div>
+              ) : (
+                <div
+                  className="employee-split-list"
+                  role="group"
+                  aria-label="Assign Employees"
+                >
+                  {employees.map((emp) => {
+                    const checked = selectedEmployeeUids.includes(emp.uid);
+                    return (
+                      <label
+                        key={emp.uid}
+                        className={`employee-check-card ${
+                          checked ? "checked" : ""
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleEmployee(emp.uid)}
+                        />
+                        <span className="employee-check-meta">
+                          <span className="employee-check-name">{emp.name}</span>
+                          <span className="employee-check-email">{emp.email}</span>
+                        </span>
+                      </label>
+                    );
+                  })}
+                </div>
+              )}
+
+              {selectedCount > 1 && (
+                <div className="split-banner">
+                  Split Mode: Creates {selectedCount} independent work items (one per employee) so each can track progress individually.
+                </div>
+              )}
             </div>
 
             <button
@@ -210,16 +283,17 @@ export default function ProductManagerDashboard({
               disabled={submitting}
             >
               <PlusIcon size={15} />
-              <span>{submitting ? "Assigning..." : "Assign to Employee"}</span>
+              <span>{submitLabel}</span>
             </button>
           </form>
         </div>
 
-        <div className="form-stack" style={{ gap: "1.6rem" }}>
-          <div>
-            <h2 style={{ marginTop: 0, marginBottom: "0.75rem", fontSize: "1.08rem" }}>
-              Tasks Assigned by Manager ({managerTasks.length})
-            </h2>
+        <div className="form-stack" style={{ gap: "1.4rem" }}>
+          <div className="panel-section">
+            <div className="card-header-bar">
+              <h2>Tasks Assigned by Manager ({managerTasks.length})</h2>
+              <span className="badge badge-mode">Click to select</span>
+            </div>
             {managerTasks.length === 0 ? (
               <div className="empty-state">
                 No initiatives assigned to you by a Manager yet.
@@ -261,13 +335,13 @@ export default function ProductManagerDashboard({
             )}
           </div>
 
-          <div>
+          <div className="panel-section">
             <div className="toolbar">
-              <h2 style={{ margin: 0, fontSize: "1.08rem" }}>
+              <h2 style={{ margin: 0, fontSize: "1.05rem" }}>
                 Delegated Employee Work Items ({filteredWorkItems.length})
               </h2>
               <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
-                <div className="search-box" style={{ minWidth: 190 }}>
+                <div className="search-box" style={{ minWidth: 185 }}>
                   <SearchIcon size={15} />
                   <input
                     type="search"
@@ -283,12 +357,12 @@ export default function ProductManagerDashboard({
                   onChange={(e) => setPriorityFilter(e.target.value)}
                   style={{
                     padding: "0.5rem 0.7rem",
-                    borderRadius: 10,
+                    borderRadius: 9,
                     border: "1px solid var(--border-strong)",
                     background: "var(--input-bg)",
                     color: "var(--text)",
                     font: "inherit",
-                    fontSize: "0.85rem",
+                    fontSize: "0.84rem",
                   }}
                 >
                   <option value="all">All Priorities</option>
@@ -324,7 +398,8 @@ export default function ProductManagerDashboard({
                       {item.notes && <p className="task-desc">{item.notes}</p>}
                       <div className="task-meta">
                         <span>
-                          Employee: <strong>{emp ? emp.name : item.assignedToUid}</strong>
+                          Employee:{" "}
+                          <strong>{emp ? emp.name : item.assignedToUid}</strong>
                         </span>
                         <span className="meta-item badge-mono">
                           <CalendarIcon size={13} /> {item.dueDate}

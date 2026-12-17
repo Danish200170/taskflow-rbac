@@ -77,7 +77,7 @@ export default function ManagerDashboard({
         <div>
           <h1>Manager Dashboard</h1>
           <p className="section-subtitle">
-            Define strategic initiatives, assign them to Product Managers, and monitor live delivery progress.
+            Define strategic initiatives, assign them to Product Managers, and track real-time execution.
           </p>
         </div>
       </div>
@@ -104,9 +104,9 @@ export default function ManagerDashboard({
 
       <div className="dashboard-grid">
         <div className="card">
-          <h2 style={{ marginTop: 0, marginBottom: "1rem", fontSize: "1.08rem" }}>
-            New Strategic Initiative
-          </h2>
+          <div className="card-header-bar">
+            <h2>New Strategic Initiative</h2>
+          </div>
 
           {error && (
             <div className="alert alert-error" role="alert">
@@ -179,9 +179,9 @@ export default function ManagerDashboard({
           </form>
         </div>
 
-        <div>
+        <div className="panel-section">
           <div className="toolbar">
-            <h2 style={{ margin: 0, fontSize: "1.08rem" }}>
+            <h2 style={{ margin: 0, fontSize: "1.05rem" }}>
               Assigned Initiatives ({filteredTasks.length})
             </h2>
             <div className="search-box" style={{ maxWidth: 260 }}>

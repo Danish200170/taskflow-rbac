@@ -179,6 +179,34 @@ export function validateWorkItemInput({
   }
 }
 
+export function validateSplitWorkItemInput({
+  parentTaskId,
+  title,
+  notes = "",
+  priority,
+  dueDate,
+  assignedToUids,
+}) {
+  const uniqueUids = Array.isArray(assignedToUids)
+    ? [...new Set(assignedToUids.filter((u) => typeof u === "string" && u.trim()))]
+    : [];
+  if (uniqueUids.length === 0) {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      "Please select at least one Employee to assign this work item."
+    );
+  }
+  validateWorkItemInput({
+    parentTaskId,
+    title,
+    notes,
+    priority,
+    dueDate,
+    assignedToUid: uniqueUids[0],
+  });
+  return uniqueUids;
+}
+
 export function assertCanAssignManagerTask(actor, targetUser) {
   if (!actor || actor.role !== ROLES.MANAGER) {
     throw new AppError(

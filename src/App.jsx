@@ -17,6 +17,8 @@ import {
   UsersIcon,
 } from "./components/Icons.jsx";
 
+const THEME_STORAGE_KEY = "metropolis_theme";
+
 function getInitials(name = "") {
   const parts = name.trim().split(/\s+/).filter(Boolean);
   if (parts.length === 0) return "U";
@@ -38,9 +40,9 @@ export default function App({ services: injectedServices = null }) {
 
   const [theme, setTheme] = useState(() => {
     try {
-      return window.localStorage?.getItem("taskflow_theme") || "dark";
+      return window.localStorage?.getItem(THEME_STORAGE_KEY) || "light";
     } catch {
-      return "dark";
+      return "light";
     }
   });
   const [user, setUser] = useState(null);
@@ -96,7 +98,7 @@ export default function App({ services: injectedServices = null }) {
     setTheme((prev) => {
       const next = prev === "dark" ? "light" : "dark";
       try {
-        window.localStorage?.setItem("taskflow_theme", next);
+        window.localStorage?.setItem(THEME_STORAGE_KEY, next);
       } catch {
         // Ignore storage errors
       }
@@ -148,7 +150,7 @@ export default function App({ services: injectedServices = null }) {
               <LogoIcon size={20} />
             </span>
             <div>
-              <div className="brand-title">TaskFlow RBAC</div>
+              <div className="brand-title">MetroPolis IT</div>
               <div className="brand-sub">
                 <span
                   className={`pulse-dot ${
@@ -182,7 +184,7 @@ export default function App({ services: injectedServices = null }) {
 
           <div className="hierarchy-card">
             <div className="nav-section-label" style={{ padding: 0, margin: 0 }}>
-              RBAC Chain
+              Delivery Chain
             </div>
             {[
               { role: ROLES.MANAGER, label: "1. Manager" },
@@ -244,16 +246,18 @@ export default function App({ services: injectedServices = null }) {
 
         <div className="workspace-main">
           <header className="workspace-topbar">
-            <div style={{ display: "flex", alignItems: "center", gap: "0.6rem" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
+              <span className="topbar-portal-title">
+                MetroPolis IT Task Management
+              </span>
               <span className="badge badge-role">
                 <ShieldIcon size={12} /> {getRoleLabel(user.role)}
               </span>
+            </div>
+            <div style={{ display: "flex", alignItems: "center", gap: "0.55rem" }}>
               <span className="badge badge-mode">
                 {services.mode === "firebase" ? "Firebase Live" : "Demo Mode"}
               </span>
-            </div>
-            <div style={{ fontSize: "0.82rem", color: "var(--muted)" }}>
-              Role-Enforced Workspace · <strong style={{ color: "var(--text)" }}>{getRoleLabel(user.role)} Access</strong>
             </div>
           </header>
 

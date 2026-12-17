@@ -114,126 +114,128 @@ export default function EmployeePortal({
         </div>
       )}
 
-      <div className="toolbar">
-        <div className="filter-bar" role="group" aria-label="Filter tasks by status">
-          {[
-            { key: "all", label: "All" },
-            { key: "todo", label: "To Do" },
-            { key: "in_progress", label: "In Progress" },
-            { key: "done", label: "Done" },
-          ].map((tab) => (
-            <button
-              key={tab.key}
-              type="button"
-              className={`btn btn-sm ${
-                filter === tab.key ? "btn-primary" : "btn-secondary"
-              }`}
-              onClick={() => setFilter(tab.key)}
-            >
-              {tab.label}
-            </button>
-          ))}
+      <div className="panel-section">
+        <div className="toolbar">
+          <div className="filter-bar" role="group" aria-label="Filter tasks by status">
+            {[
+              { key: "all", label: "All" },
+              { key: "todo", label: "To Do" },
+              { key: "in_progress", label: "In Progress" },
+              { key: "done", label: "Done" },
+            ].map((tab) => (
+              <button
+                key={tab.key}
+                type="button"
+                className={`btn btn-sm ${
+                  filter === tab.key ? "btn-primary" : "btn-secondary"
+                }`}
+                onClick={() => setFilter(tab.key)}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="search-box" style={{ maxWidth: 280 }}>
+            <SearchIcon size={15} />
+            <input
+              type="search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search upcoming tasks..."
+              aria-label="Search upcoming tasks"
+            />
+          </div>
         </div>
 
-        <div className="search-box" style={{ maxWidth: 280 }}>
-          <SearchIcon size={15} />
-          <input
-            type="search"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search upcoming tasks..."
-            aria-label="Search upcoming tasks"
-          />
-        </div>
-      </div>
+        {visibleItems.length === 0 ? (
+          <div className="empty-state">
+            No upcoming tasks match this view. Check back when your Product Manager assigns new work.
+          </div>
+        ) : (
+          <div className="task-list">
+            {visibleItems.map((item) => {
+              const nextStatus = getNextWorkItemStatus(item.status);
+              const currentIdx = STEP_ORDER.indexOf(item.status);
 
-      {visibleItems.length === 0 ? (
-        <div className="empty-state">
-          No upcoming tasks match this view. Check back when your Product Manager assigns new work.
-        </div>
-      ) : (
-        <div className="task-list">
-          {visibleItems.map((item) => {
-            const nextStatus = getNextWorkItemStatus(item.status);
-            const currentIdx = STEP_ORDER.indexOf(item.status);
+              return (
+                <article key={item.id} className="task-card">
+                  <div className="task-card-header">
+                    <h3>{item.title}</h3>
+                    <div style={{ display: "flex", gap: "0.4rem" }}>
+                      <span className={`badge badge-${item.priority}`}>
+                        {item.priority}
+                      </span>
+                      <span className={`badge badge-${item.status}`}>
+                        {STATUS_LABELS[item.status] || item.status}
+                      </span>
+                    </div>
+                  </div>
 
-            return (
-              <article key={item.id} className="task-card">
-                <div className="task-card-header">
-                  <h3>{item.title}</h3>
-                  <div style={{ display: "flex", gap: "0.4rem" }}>
-                    <span className={`badge badge-${item.priority}`}>
-                      {item.priority}
-                    </span>
-                    <span className={`badge badge-${item.status}`}>
-                      {STATUS_LABELS[item.status] || item.status}
+                  {item.notes && <p className="task-desc">{item.notes}</p>}
+
+                  <div className="status-stepper" aria-label="Task progress stages">
+                    {STEP_ORDER.map((step, idx) => {
+                      const cls =
+                        item.status === "done"
+                          ? "step-pill completed"
+                          : idx <= currentIdx
+                          ? "step-pill reached"
+                          : "step-pill";
+                      return (
+                        <span key={step} className={cls}>
+                          {STEP_LABELS[step]}
+                        </span>
+                      );
+                    })}
+                  </div>
+
+                  <div className="task-meta">
+                    <span className="meta-item badge-mono">
+                      <CalendarIcon size={13} /> Due {item.dueDate}
                     </span>
                   </div>
-                </div>
 
-                {item.notes && <p className="task-desc">{item.notes}</p>}
-
-                <div className="status-stepper" aria-label="Task progress stages">
-                  {STEP_ORDER.map((step, idx) => {
-                    const cls =
-                      item.status === "done"
-                        ? "step-pill completed"
-                        : idx <= currentIdx
-                        ? "step-pill reached"
-                        : "step-pill";
-                    return (
-                      <span key={step} className={cls}>
-                        {STEP_LABELS[step]}
-                      </span>
-                    );
-                  })}
-                </div>
-
-                <div className="task-meta">
-                  <span className="meta-item badge-mono">
-                    <CalendarIcon size={13} /> Due {item.dueDate}
-                  </span>
-                </div>
-
-                <div className="task-actions">
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-sm"
-                    onClick={() => setSelectedItem(item)}
-                  >
-                    <EyeIcon size={14} />
-                    <span>Details</span>
-                  </button>
-
-                  {nextStatus ? (
+                  <div className="task-actions">
                     <button
                       type="button"
-                      className="btn btn-primary btn-sm"
-                      disabled={updatingId === item.id}
-                      onClick={() => handleAdvance(item)}
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => setSelectedItem(item)}
                     >
-                      <span>
-                        {updatingId === item.id
-                          ? "Updating..."
-                          : ACTION_LABELS[nextStatus]}
-                      </span>
-                      {nextStatus === "done" ? (
-                        <CheckCircleIcon size={14} />
-                      ) : (
-                        <ArrowRightIcon size={14} />
-                      )}
+                      <EyeIcon size={14} />
+                      <span>Details</span>
                     </button>
-                  ) : (
-                    <span className="badge badge-done">
-                      <CheckCircleIcon size={13} /> Completed
-                    </span>
-                  )}
-                </div>
-              </article>
-            );
-          })}
-        </div>
-      )}
+
+                    {nextStatus ? (
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        disabled={updatingId === item.id}
+                        onClick={() => handleAdvance(item)}
+                      >
+                        <span>
+                          {updatingId === item.id
+                            ? "Updating..."
+                            : ACTION_LABELS[nextStatus]}
+                        </span>
+                        {nextStatus === "done" ? (
+                          <CheckCircleIcon size={14} />
+                        ) : (
+                          <ArrowRightIcon size={14} />
+                        )}
+                      </button>
+                    ) : (
+                      <span className="badge badge-done">
+                        <CheckCircleIcon size={13} /> Completed
+                      </span>
+                    )}
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        )}
+      </div>
 
       <Modal
         isOpen={Boolean(selectedItem)}

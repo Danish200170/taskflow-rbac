@@ -18,7 +18,7 @@ const DEMO_ACCOUNTS = [
   },
   {
     label: "Product Manager",
-    subtitle: "Delegates work",
+    subtitle: "Splits & assigns",
     email: "pm@taskflow.dev",
     pass: "product123",
   },
@@ -70,13 +70,13 @@ export default function LoginView({
 
   return (
     <div className="auth-page">
-      <section className="auth-hero" aria-label="Product overview">
+      <section className="auth-hero" aria-label="MetroPolis IT overview">
         <div className="brand">
           <span className="brand-mark">
             <LogoIcon size={20} />
           </span>
           <div>
-            <div className="brand-title">TaskFlow RBAC</div>
+            <div className="brand-title">MetroPolis IT Task Management</div>
             <div className="brand-sub">
               <span
                 className={`pulse-dot ${
@@ -91,38 +91,38 @@ export default function LoginView({
         <div className="auth-hero-copy">
           <span className="security-pill">
             <SparklesIcon size={13} />
-            Role-Enforced Delivery Pipeline
+            Enterprise Role-Based Delivery Portal
           </span>
           <h1>
-            Clear ownership from{" "}
-            <span className="gradient-text">strategy to execution.</span>
+            Structured execution from{" "}
+            <span className="hero-accent">strategy to sprint delivery.</span>
           </h1>
           <p>
-            TaskFlow aligns Managers, Product Managers, and Employees inside a
-            strictly scoped workspace backed by Firebase Authentication and
-            server-side Firestore Security Rules.
+            MetroPolis IT Task Management connects Managers, Product Managers,
+            and Employees inside a clean, role-enforced workspace backed by
+            Firebase Authentication and Cloud Firestore Security Rules.
           </p>
 
           <div className="hero-chain">
             <div className="hero-chain-card">
-              <span className="avatar">MG</span>
+              <span className="hero-step-badge">01</span>
               <div>
-                <strong>1. Manager</strong>
+                <strong>Manager</strong>
                 <span>Creates strategic initiatives and assigns them to Product Managers.</span>
               </div>
             </div>
             <div className="hero-chain-card">
-              <span className="avatar avatar-pm">PM</span>
+              <span className="hero-step-badge">02</span>
               <div>
-                <strong>2. Product Manager</strong>
-                <span>Breaks assigned initiatives into prioritized employee work items.</span>
+                <strong>Product Manager</strong>
+                <span>Breaks initiatives into work items and splits tasks across 1 or more Employees.</span>
               </div>
             </div>
             <div className="hero-chain-card">
-              <span className="avatar avatar-emp">EM</span>
+              <span className="hero-step-badge">03</span>
               <div>
-                <strong>3. Employee Portal</strong>
-                <span>Sees only their upcoming tasks sorted by due date and advances status.</span>
+                <strong>Employee Portal</strong>
+                <span>Tracks personal upcoming deliverables sorted by due date with clear status stages.</span>
               </div>
             </div>
           </div>
@@ -130,13 +130,13 @@ export default function LoginView({
 
         <div className="security-pills">
           <span className="security-pill">
-            <ShieldIcon size={13} /> Domain Policy Guards
+            <ShieldIcon size={13} /> Persistent Auth Sessions
           </span>
           <span className="security-pill">
             <ShieldIcon size={13} /> Firestore Security Rules
           </span>
           <span className="security-pill">
-            <ShieldIcon size={13} /> Forward-Only Status Flow
+            <ShieldIcon size={13} /> Multi-Employee Task Split
           </span>
         </div>
       </section>
@@ -160,11 +160,23 @@ export default function LoginView({
 
         <div className="auth-card">
           <div style={{ marginBottom: "1.25rem" }}>
-            <h1>{isRegister ? "Create Account" : "Sign In to TaskFlow"}</h1>
+            <div
+              style={{
+                fontSize: "0.75rem",
+                fontWeight: 700,
+                color: "var(--accent)",
+                textTransform: "uppercase",
+                letterSpacing: "0.06em",
+                marginBottom: "0.3rem",
+              }}
+            >
+              MetroPolis IT Task Management
+            </div>
+            <h1>{isRegister ? "Create Account" : "Sign In to Portal"}</h1>
             <p className="section-subtitle">
               {isRegister
-                ? "Register with your email, password, and workspace role."
-                : "Enter your email and password to open your role-scoped portal."}
+                ? "Register with your work email, password, and assigned role."
+                : "Enter your credentials to access your role-scoped workspace."}
             </p>
           </div>
 
@@ -196,7 +208,7 @@ export default function LoginView({
                 type="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="you@taskflow.dev"
+                placeholder="you@metropolisit.com"
                 autoComplete="email"
               />
             </div>
