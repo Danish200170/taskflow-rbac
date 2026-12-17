@@ -1,4 +1,6 @@
 import {
+  setPersistence,
+  browserLocalPersistence,
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
   signOut as firebaseSignOut,
@@ -17,6 +19,52 @@ import {
   orderBy,
 } from "firebase/firestore";
 import { AppError } from "../domain/rbac.js";
+
+const SESSION_PROFILE_PREFIX = "taskflow_session_profile_";
+
+function cacheSessionProfile(profile) {
+  if (!profile?.uid || typeof window === "undefined" || !window.localStorage) {
+    return;
+  }
+  try {
+    window.localStorage.setItem(
+      `${SESSION_PROFILE_PREFIX}${profile.uid}`,
+      JSON.stringify(profile)
+    );
+  } catch {
+    // Ignore storage quota / privacy mode errors
+  }
+}
+
+function readCachedSessionProfile(uid) {
+  if (!uid || typeof window === "undefined" || !window.localStorage) {
+    return null;
+  }
+  try {
+    const raw = window.localStorage.getItem(`${SESSION_PROFILE_PREFIX}${uid}`);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+function clearAllCachedSessionProfiles() {
+  if (typeof window === "undefined" || !window.localStorage) {
+    return;
+  }
+  try {
+    const keysToRemove = [];
+    for (let i = 0; i < window.localStorage.length; i += 1) {
+      const key = window.localStorage.key(i);
+      if (key && key.startsWith(SESSION_PROFILE_PREFIX)) {
+        keysToRemove.push(key);
+      }
+    }
+    keysToRemove.forEach((key) => window.localStorage.removeItem(key));
+  } catch {
+    // Ignore storage errors
+  }
+}
 
 function mapFirebaseAuthError(error) {
   const code = error?.code || "";
@@ -40,6 +88,18 @@ function mapFirebaseAuthError(error) {
 }
 
 export function createFirebaseBackend({ auth, db }) {
+  const pendingProfiles = new Map();
+  let activeSignUpPromise = null;
+
+  async function ensureLocalPersistence() {
+    if (typeof setPersistence !== "function") return;
+    try {
+      await setPersistence(auth, browserLocalPersistence);
+    } catch {
+      // Fallback safely if persistence is already locked by initializeAuth
+    }
+  }
+
   async function loadUserProfile(uid) {
     const snap = await getDoc(doc(db, "users", uid));
     if (!snap.exists()) {
@@ -48,12 +108,15 @@ export function createFirebaseBackend({ auth, db }) {
         "User profile not found in Firestore. Please contact your manager."
       );
     }
-    return snap.data();
+    const profile = snap.data();
+    cacheSessionProfile(profile);
+    return profile;
   }
 
   const authRepo = {
     async signInWithEmail(email, password) {
       try {
+        await ensureLocalPersistence();
         const cred = await signInWithEmailAndPassword(
           auth,
           email.trim(),
@@ -67,7 +130,12 @@ export function createFirebaseBackend({ auth, db }) {
     },
 
     async signUpWithEmail({ name, email, password, role }) {
+      let resolveSignUp;
+      activeSignUpPromise = new Promise((resolve) => {
+        resolveSignUp = resolve;
+      });
       try {
+        await ensureLocalPersistence();
         const normalizedEmail = email.trim().toLowerCase();
         const cred = await createUserWithEmailAndPassword(
           auth,
@@ -81,15 +149,24 @@ export function createFirebaseBackend({ auth, db }) {
           role,
           createdAt: new Date().toISOString(),
         };
+        pendingProfiles.set(cred.user.uid, profile);
+        cacheSessionProfile(profile);
         await setDoc(doc(db, "users", cred.user.uid), profile);
+        pendingProfiles.delete(cred.user.uid);
+        resolveSignUp(profile);
         return profile;
       } catch (error) {
+        resolveSignUp(null);
         if (error instanceof AppError) throw error;
         throw mapFirebaseAuthError(error);
+      } finally {
+        activeSignUpPromise = null;
       }
     },
 
     async signOut() {
+      pendingProfiles.clear();
+      clearAllCachedSessionProfiles();
       await firebaseSignOut(auth);
     },
 
@@ -99,11 +176,37 @@ export function createFirebaseBackend({ auth, db }) {
           callback(null);
           return;
         }
+
+        if (activeSignUpPromise) {
+          const created = await activeSignUpPromise;
+          if (created && created.uid === fbUser.uid) {
+            callback(created);
+            return;
+          }
+        }
+
+        if (pendingProfiles.has(fbUser.uid)) {
+          callback(pendingProfiles.get(fbUser.uid));
+          return;
+        }
+
+        const cached = readCachedSessionProfile(fbUser.uid);
+        if (cached) {
+          // Immediately restore the session so returning to the tab never flashes Login.
+          callback(cached);
+        }
+
         try {
-          const profile = await loadUserProfile(fbUser.uid);
-          callback(profile);
+          const freshProfile = await loadUserProfile(fbUser.uid);
+          callback(freshProfile);
         } catch {
-          callback(null);
+          if (pendingProfiles.has(fbUser.uid)) {
+            callback(pendingProfiles.get(fbUser.uid));
+            return;
+          }
+          if (!cached) {
+            callback(null);
+          }
         }
       });
     },

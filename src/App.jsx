@@ -36,7 +36,13 @@ export default function App({ services: injectedServices = null }) {
     [injectedServices]
   );
 
-  const [theme, setTheme] = useState("dark");
+  const [theme, setTheme] = useState(() => {
+    try {
+      return window.localStorage?.getItem("taskflow_theme") || "dark";
+    } catch {
+      return "dark";
+    }
+  });
   const [user, setUser] = useState(null);
   const [authReady, setAuthReady] = useState(false);
   const [users, setUsers] = useState([]);
@@ -87,7 +93,15 @@ export default function App({ services: injectedServices = null }) {
   }, [refreshWorkspace]);
 
   function toggleTheme() {
-    setTheme((prev) => (prev === "dark" ? "light" : "dark"));
+    setTheme((prev) => {
+      const next = prev === "dark" ? "light" : "dark";
+      try {
+        window.localStorage?.setItem("taskflow_theme", next);
+      } catch {
+        // Ignore storage errors
+      }
+      return next;
+    });
   }
 
   async function handleSignOut() {

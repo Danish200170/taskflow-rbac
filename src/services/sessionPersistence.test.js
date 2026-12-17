@@ -115,40 +115,26 @@ describe("Firebase session persistence and reload recovery (TDD)", () => {
       return () => {};
     });
 
-    let resolveSetDoc;
-    mocks.setDoc.mockImplementation(
-      () =>
-        new Promise((resolve) => {
-          resolveSetDoc = resolve;
-        })
-    );
-
+    let authEventPromise;
     mocks.createUserWithEmailAndPassword.mockImplementation(async () => {
-      const cred = { user: { uid: "new-emp-1" } };
-      return cred;
+      // Simulate real Firebase Auth firing onAuthStateChanged BEFORE setDoc runs
+      authEventPromise = authCallback({ uid: "new-emp-1" });
+      return { user: { uid: "new-emp-1" } };
     });
     // Simulate Firestore not having the doc yet when onAuthStateChanged runs
     mocks.getDoc.mockResolvedValue({ exists: () => false });
+    mocks.setDoc.mockResolvedValue(undefined);
 
     const backend = createFirebaseBackend({ auth: fakeAuth, db: fakeDb });
     const received = [];
     backend.authRepo.subscribeAuthState((user) => received.push(user));
 
-    const signUpPromise = backend.authRepo.signUpWithEmail({
+    const created = await backend.authRepo.signUpWithEmail({
       name: "New Employee",
       email: "newemp@example.com",
       password: "password123",
       role: "employee",
     });
-
-    // Wait a microtask for createUserWithEmailAndPassword to resolve and setDoc to start
-    await Promise.resolve();
-    await Promise.resolve();
-
-    const authEventPromise = authCallback({ uid: "new-emp-1" });
-    resolveSetDoc();
-
-    const created = await signUpPromise;
     await authEventPromise;
 
     expect(created.uid).toBe("new-emp-1");

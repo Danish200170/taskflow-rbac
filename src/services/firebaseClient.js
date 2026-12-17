@@ -1,5 +1,11 @@
 import { initializeApp, getApps } from "firebase/app";
-import { getAuth, connectAuthEmulator } from "firebase/auth";
+import {
+  getAuth,
+  initializeAuth,
+  indexedDBLocalPersistence,
+  browserLocalPersistence,
+  connectAuthEmulator,
+} from "firebase/auth";
 import { getFirestore, connectFirestoreEmulator } from "firebase/firestore";
 
 function readFirebaseConfig() {
@@ -30,7 +36,16 @@ export function getFirebaseServices() {
 
   const config = readFirebaseConfig();
   const app = getApps().length > 0 ? getApps()[0] : initializeApp(config);
-  const auth = getAuth(app);
+
+  let auth;
+  try {
+    auth = initializeAuth(app, {
+      persistence: [indexedDBLocalPersistence, browserLocalPersistence],
+    });
+  } catch {
+    auth = getAuth(app);
+  }
+
   const db = getFirestore(app);
 
   if (import.meta.env.VITE_USE_FIREBASE_EMULATOR === "true") {
