@@ -12,7 +12,7 @@
     "test:watch": "vitest"
   },
   "dependencies": {
-    "firebase": "^11.6.0",
+    "firebase": "^13.5.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
   },
